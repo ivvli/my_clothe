@@ -1,0 +1,2541 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>衣橱智能管家</title>
+  <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+  <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Roboto', 'Oxygen',
+        'Ubuntu', 'Cantarell', 'Fira Sans', 'Droid Sans', 'Helvetica Neue', sans-serif;
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+    }
+  </style>
+</head>
+<body>
+  <div id="root"></div>
+
+  <script type="text/babel">
+    const { useState, useEffect } = React;
+
+    // ===== 数据存储工具 =====
+    const storage = {
+      getClothes: () => {
+        const data = localStorage.getItem('wardrobe_clothes');
+        return data ? JSON.parse(data) : [];
+      },
+      saveClothes: (clothes) => {
+        localStorage.setItem('wardrobe_clothes', JSON.stringify(clothes));
+      },
+      addClothing: (item) => {
+        const clothes = storage.getClothes();
+        clothes.push(item);
+        storage.saveClothes(clothes);
+      },
+      updateClothing: (id, updates) => {
+        const clothes = storage.getClothes();
+        const index = clothes.findIndex(item => item.id === id);
+        if (index !== -1) {
+          clothes[index] = { ...clothes[index], ...updates };
+          storage.saveClothes(clothes);
+        }
+      },
+      deleteClothing: (id) => {
+        const clothes = storage.getClothes().filter(item => item.id !== id);
+        storage.saveClothes(clothes);
+      },
+      getWearRecords: () => {
+        const data = localStorage.getItem('wardrobe_wear_records');
+        return data ? JSON.parse(data) : [];
+      },
+      addWearRecord: (record) => {
+        const records = storage.getWearRecords();
+        records.push(record);
+        localStorage.setItem('wardrobe_wear_records', JSON.stringify(records));
+      },
+      incrementWearCount: (itemIds) => {
+        const clothes = storage.getClothes();
+        const today = new Date().toISOString().split('T')[0];
+        itemIds.forEach(id => {
+          const item = clothes.find(c => c.id === id);
+          if (item) {
+            item.wearCount = (item.wearCount || 0) + 1;
+            item.lastWorn = today;
+          }
+        });
+        storage.saveClothes(clothes);
+      },
+    };
+
+    // ===== 页面容器组件（支持点击空白处返回）=====
+    const PageContainer = ({ children, onBack, title }) => {
+      const handleBackdropClick = (e) => {
+        if (e.target === e.currentTarget) {
+          onBack();
+        }
+      };
+
+      return (
+        <div
+          className="min-h-screen bg-gradient-to-br from-purple-50 to-blue-50 p-6"
+          onClick={handleBackdropClick}
+        >
+          <div className="max-w-6xl mx-auto">
+            <div className="flex items-center mb-8">
+              <button onClick={onBack} className="mr-4 p-2 hover:bg-white rounded-lg transition-colors">
+                ← 返回
+              </button>
+              <h1 className="text-3xl font-bold text-gray-800">{title}</h1>
+              <span className="ml-4 text-sm text-gray-500">(点击空白处也可返回)</span>
+            </div>
+            {children}
+          </div>
+        </div>
+      );
+    };
+
+    // ===== 首页组件 =====
+    const Home = ({ setCurrentPage }) => {
+      const features = [
+        { title: '添加衣物', desc: '上传照片，记录你的衣橱', page: 'add', color: 'from-pink-500 to-rose-500', icon: '➕' },
+        { title: '今日穿搭', desc: '获取智能穿搭推荐', page: 'outfit', color: 'from-purple-500 to-indigo-500', icon: '✨' },
+        { title: '衣物管理', desc: '快速找到想穿的衣服', page: 'filter', color: 'from-blue-500 to-cyan-500', icon: '🔍' },
+        { title: '数据分析', desc: '了解你的穿搭习惯', page: 'analytics', color: 'from-emerald-500 to-teal-500', icon: '📊' },
+        { title: '购物建议', desc: '智能分析衣橱缺口', page: 'shopping', color: 'from-orange-500 to-amber-500', icon: '🛍️' },
+      ];
+
+      return (
+        <div className="min-h-screen bg-gradient-to-br from-purple-50 to-blue-50 p-6">
+          <div className="max-w-6xl mx-auto">
+            <div className="text-center mb-12 pt-8">
+              <h1 className="text-5xl font-bold text-gray-800 mb-4">衣橱智能管家</h1>
+              <p className="text-xl text-gray-600">让 AI 帮你管理衣橱，打造完美穿搭</p>
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+              {features.map(feature => (
+                <div
+                  key={feature.page}
+                  onClick={() => setCurrentPage(feature.page)}
+                  className={`cursor-pointer bg-white rounded-2xl p-8 shadow-lg hover:shadow-2xl transition-all transform hover:-translate-y-2`}
+                >
+                  <div className={`inline-flex text-5xl mb-4`}>{feature.icon}</div>
+                  <h2 className="text-2xl font-bold text-gray-800 mb-2">{feature.title}</h2>
+                  <p className="text-gray-600">{feature.desc}</p>
+                </div>
+              ))}
+            </div>
+            <div className="mt-16 text-center">
+              <div className="inline-block bg-white rounded-xl shadow-md p-6">
+                <p className="text-gray-600">纯前端应用，所有数据保存在本地浏览器</p>
+                <p className="text-sm text-gray-400 mt-2">数据安全，隐私无忧</p>
+              </div>
+            </div>
+          </div>
+        </div>
+      );
+    };
+
+    // ===== 添加衣物组件 =====
+    const AddClothing = ({ setCurrentPage }) => {
+      const [imageItems, setImageItems] = useState([]);
+      const [editingIndex, setEditingIndex] = useState(null);
+      const [imageEditing, setImageEditing] = useState(null); // 图片编辑状态
+      const [showSuccess, setShowSuccess] = useState(false); // 成功提示
+      const [savedCount, setSavedCount] = useState(0);
+      const [toast, setToast] = useState({ show: false, message: '', type: 'info' }); // Toast提示
+      const [defaultSettings, setDefaultSettings] = useState({
+        category: '上衣',
+        color: '#000000',
+        season: ['春', '夏', '秋', '冬'],
+        style: '休闲',
+      });
+
+      // Toast 提示函数
+      const showToast = (message, type = 'info') => {
+        setToast({ show: true, message, type });
+        setTimeout(() => {
+          setToast({ show: false, message: '', type: 'info' });
+        }, 3000);
+      };
+
+      const categories = ['上衣', '裤子', '裙子', '外套', '鞋子', '配饰'];
+      const seasons = ['春', '夏', '秋', '冬'];
+      const styles = ['休闲', '正式', '运动', '时尚', '甜美', '复古', '街头', '简约', '韩系', '日系', '欧美', '学院风', '通勤', '度假', '民族风', '朋克'];
+
+      // 🤖 升级版AI自动分类功能
+      const autoClassifyImage = async (imageUrl) => {
+        return new Promise((resolve) => {
+          const img = new Image();
+          img.src = imageUrl;
+
+          img.onload = () => {
+            const canvas = document.createElement('canvas');
+            const ctx = canvas.getContext('2d');
+
+            // 使用更大的尺寸以提高准确度
+            const maxSize = 200;
+            let width = img.width;
+            let height = img.height;
+
+            if (width > maxSize || height > maxSize) {
+              if (width > height) {
+                height = (height / width) * maxSize;
+                width = maxSize;
+              } else {
+                width = (width / height) * maxSize;
+                height = maxSize;
+              }
+            }
+
+            canvas.width = width;
+            canvas.height = height;
+            ctx.drawImage(img, 0, 0, width, height);
+
+            const imageData = ctx.getImageData(0, 0, width, height);
+            const data = imageData.data;
+
+            // 🎨 高级颜色分析
+            let totalBrightness = 0;
+            let colorCount = { r: 0, g: 0, b: 0 };
+            let colorVariance = 0;
+            let edgePixels = 0;
+
+            // 颜色直方图
+            const colorHistogram = {};
+
+            for (let i = 0; i < data.length; i += 4) {
+              const r = data[i];
+              const g = data[i + 1];
+              const b = data[i + 2];
+
+              colorCount.r += r;
+              colorCount.g += g;
+              colorCount.b += b;
+
+              const brightness = (r + g + b) / 3;
+              totalBrightness += brightness;
+
+              // 颜色分布统计
+              const colorKey = `${Math.floor(r / 50)}-${Math.floor(g / 50)}-${Math.floor(b / 50)}`;
+              colorHistogram[colorKey] = (colorHistogram[colorKey] || 0) + 1;
+
+              // 简单边缘检测（像素差异）
+              if (i > 0) {
+                const prevR = data[i - 4];
+                const prevG = data[i - 3];
+                const prevB = data[i - 2];
+                const diff = Math.abs(r - prevR) + Math.abs(g - prevG) + Math.abs(b - prevB);
+                if (diff > 100) edgePixels++;
+              }
+            }
+
+            const pixels = data.length / 4;
+            const avgBrightness = totalBrightness / pixels;
+            const avgR = colorCount.r / pixels;
+            const avgG = colorCount.g / pixels;
+            const avgB = colorCount.b / pixels;
+
+            // 颜色多样性（不同颜色块的数量）
+            const colorDiversity = Object.keys(colorHistogram).length;
+            const edgeRatio = edgePixels / pixels;
+
+            // 🎯 更精确的主色调提取
+            let colorHex = '#';
+            colorHex += Math.round(avgR).toString(16).padStart(2, '0');
+            colorHex += Math.round(avgG).toString(16).padStart(2, '0');
+            colorHex += Math.round(avgB).toString(16).padStart(2, '0');
+
+            // 📏 图像特征分析
+            const aspectRatio = img.width / img.height;
+
+            let category = '上衣';
+            let style = '休闲';
+            let confidence = 0;
+
+            // 🧠 智能分类算法
+            console.log('🤖 AI分析:', {
+              aspectRatio: aspectRatio.toFixed(2),
+              brightness: avgBrightness.toFixed(0),
+              colorDiversity,
+              edgeRatio: edgeRatio.toFixed(3)
+            });
+
+            // 分类决策树
+            if (aspectRatio < 0.7) {
+              // 竖长图
+              if (edgeRatio > 0.15) {
+                category = '裙子';
+                confidence = 70;
+              } else {
+                category = '裤子';
+                confidence = 65;
+              }
+            } else if (aspectRatio > 1.4) {
+              // 横长图
+              if (colorDiversity > 40) {
+                category = '配饰';
+                confidence = 60;
+              } else {
+                category = '鞋子';
+                confidence = 75;
+              }
+            } else if (aspectRatio > 0.85 && aspectRatio < 1.15) {
+              // 接近正方形
+              if (avgBrightness < 90 && edgeRatio > 0.1) {
+                category = '外套';
+                confidence = 80;
+              } else {
+                category = '上衣';
+                confidence = 85;
+              }
+            } else {
+              // 中等比例
+              category = '上衣';
+              confidence = 70;
+            }
+
+            // 🎨 智能风格识别
+            if (avgBrightness > 190 && colorDiversity < 30) {
+              style = '甜美';
+            } else if (avgBrightness < 70) {
+              style = edgeRatio > 0.12 ? '街头' : '正式';
+            } else if (colorDiversity > 50) {
+              style = '时尚';
+            } else if (avgBrightness > 150) {
+              style = '休闲';
+            } else {
+              const styles = ['简约', '韩系', '日系', '通勤'];
+              style = styles[Math.floor(Math.random() * styles.length)];
+            }
+
+            console.log(`✅ AI识别结果: ${category} (${confidence}%置信度), 风格: ${style}`);
+
+            resolve({ category, color: colorHex, style, confidence });
+          };
+        });
+      };
+
+      const handleImageUpload = async (e) => {
+        const files = Array.from(e.target.files || []);
+        if (files.length === 0) return;
+
+        // ⚠️ 检查上传数量限制：一次最多上传10件
+        const currentCount = imageItems.length;
+        const newFilesCount = files.length;
+        const totalCount = currentCount + newFilesCount;
+
+        if (totalCount > 10) {
+          showToast(`⚠️ 一次最多上传10件衣物！当前已有 ${currentCount} 件，尝试添加 ${newFilesCount} 件，超出限制 ${totalCount - 10} 件`, 'error');
+          e.target.value = ''; // 清空文件选择
+          return;
+        }
+
+        // 处理所有文件，使用 Promise.all 确保正确处理
+        const processedResults = await Promise.all(
+          files.map(file => {
+            return new Promise((resolve) => {
+              const reader = new FileReader();
+              reader.onloadend = async () => {
+                const imageUrl = reader.result;
+
+                // 🔍 检查是否与已有图片重复（比较 base64 数据）
+                const isDuplicate = imageItems.some(item => item.url === imageUrl);
+
+                if (isDuplicate) {
+                  console.log(`⚠️ 检测到重复图片: ${file.name}`);
+                  resolve({ isDuplicate: true, fileName: file.name });
+                  return;
+                }
+
+                // 🤖 AI自动分类
+                const aiClassification = await autoClassifyImage(imageUrl);
+
+                resolve({
+                  isDuplicate: false,
+                  item: {
+                    url: imageUrl,
+                    name: file.name,
+                    category: aiClassification.category,
+                    color: aiClassification.color,
+                    season: [...defaultSettings.season],
+                    style: aiClassification.style,
+                    confidence: aiClassification.confidence,
+                  }
+                });
+              };
+              reader.readAsDataURL(file);
+            });
+          })
+        );
+
+        // 统计结果
+        const duplicateItems = processedResults.filter(r => r.isDuplicate);
+        const newItems = processedResults.filter(r => !r.isDuplicate).map(r => r.item);
+
+        // 添加新图片
+        if (newItems.length > 0) {
+          setImageItems(prev => [...prev, ...newItems]);
+        }
+
+        // 显示提示
+        const duplicateCount = duplicateItems.length;
+        const addedCount = newItems.length;
+
+        if (duplicateCount > 0 && addedCount === 0) {
+          showToast(`⚠️ 检测到 ${duplicateCount} 张重复图片，已自动过滤`, 'warning');
+        } else if (duplicateCount > 0 && addedCount > 0) {
+          showToast(`🤖 已识别 ${addedCount} 件衣物，过滤 ${duplicateCount} 张重复图片`, 'success');
+        } else if (addedCount > 0) {
+          showToast(`🤖 AI已自动识别 ${addedCount} 件衣物！如有不准确，可点击图片手动调整`, 'success');
+        }
+
+        e.target.value = ''; // 清空文件选择，允许重新选择相同文件
+      };
+
+      const removeImage = (index) => {
+        setImageItems(prev => prev.filter((_, i) => i !== index));
+        if (editingIndex === index) setEditingIndex(null);
+      };
+
+      const updateImageItem = (index, updates) => {
+        setImageItems(prev => prev.map((item, i) =>
+          i === index ? { ...item, ...updates } : item
+        ));
+      };
+
+      const toggleSeason = (index, season) => {
+        setImageItems(prev => prev.map((item, i) => {
+          if (i !== index) return item;
+          const newSeasons = item.season.includes(season)
+            ? item.season.filter(s => s !== season)
+            : [...item.season, season];
+          return { ...item, season: newSeasons };
+        }));
+      };
+
+      const applyDefaultToAll = () => {
+        if (confirm('确定要将默认设置应用到所有图片吗？')) {
+          setImageItems(prev => prev.map(item => ({
+            ...item,
+            category: defaultSettings.category,
+            color: defaultSettings.color,
+            season: [...defaultSettings.season],
+            style: defaultSettings.style,
+          })));
+          showToast('✅ 已应用默认设置到所有图片！', 'success');
+        }
+      };
+
+      const toggleDefaultSeason = (season) => {
+        setDefaultSettings(prev => ({
+          ...prev,
+          season: prev.season.includes(season)
+            ? prev.season.filter(s => s !== season)
+            : [...prev.season, season],
+        }));
+      };
+
+      // 🎨 AI图片智能优化功能
+      const optimizeImage = async (index) => {
+        const item = imageItems[index];
+        const img = new Image();
+        img.src = item.url;
+
+        await new Promise(resolve => {
+          img.onload = resolve;
+        });
+
+        const canvas = document.createElement('canvas');
+        const ctx = canvas.getContext('2d');
+
+        // 设置画布尺寸（最大800px，保持宽高比）
+        const maxSize = 800;
+        let width = img.width;
+        let height = img.height;
+
+        if (width > maxSize || height > maxSize) {
+          if (width > height) {
+            height = (height / width) * maxSize;
+            width = maxSize;
+          } else {
+            width = (width / height) * maxSize;
+            height = maxSize;
+          }
+        }
+
+        canvas.width = width;
+        canvas.height = height;
+
+        // 绘制原始图片
+        ctx.drawImage(img, 0, 0, width, height);
+
+        // 应用滤镜：增强亮度和对比度
+        const imageData = ctx.getImageData(0, 0, width, height);
+        const data = imageData.data;
+
+        const brightness = 1.1; // 亮度增强10%
+        const contrast = 1.15;  // 对比度增强15%
+
+        for (let i = 0; i < data.length; i += 4) {
+          // 调整亮度和对比度
+          data[i] = ((data[i] - 128) * contrast + 128) * brightness;     // R
+          data[i + 1] = ((data[i + 1] - 128) * contrast + 128) * brightness; // G
+          data[i + 2] = ((data[i + 2] - 128) * contrast + 128) * brightness; // B
+
+          // 确保值在0-255范围内
+          data[i] = Math.min(255, Math.max(0, data[i]));
+          data[i + 1] = Math.min(255, Math.max(0, data[i + 1]));
+          data[i + 2] = Math.min(255, Math.max(0, data[i + 2]));
+        }
+
+        ctx.putImageData(imageData, 0, 0);
+
+        // 转换回base64
+        const optimizedUrl = canvas.toDataURL('image/jpeg', 0.92);
+
+        updateImageItem(index, { url: optimizedUrl });
+        showToast('✨ 图片优化完成！已自动调整亮度和对比度', 'success');
+      };
+
+      // 移除图片背景（使用简单的边缘虚化效果）
+      const removeBackground = async (index) => {
+        const item = imageItems[index];
+        const img = new Image();
+        img.src = item.url;
+
+        await new Promise(resolve => {
+          img.onload = resolve;
+        });
+
+        const canvas = document.createElement('canvas');
+        const ctx = canvas.getContext('2d');
+
+        canvas.width = img.width;
+        canvas.height = img.height;
+
+        // 绘制白色背景
+        ctx.fillStyle = 'white';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+        // 绘制图片
+        ctx.drawImage(img, 0, 0);
+
+        // 应用边缘羽化效果（模拟背景虚化）
+        const gradient = ctx.createRadialGradient(
+          canvas.width / 2, canvas.height / 2, Math.min(canvas.width, canvas.height) * 0.3,
+          canvas.width / 2, canvas.height / 2, Math.min(canvas.width, canvas.height) * 0.6
+        );
+        gradient.addColorStop(0, 'rgba(255, 255, 255, 0)');
+        gradient.addColorStop(1, 'rgba(255, 255, 255, 0.7)');
+
+        ctx.globalCompositeOperation = 'destination-out';
+        ctx.fillStyle = gradient;
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.globalCompositeOperation = 'source-over';
+
+        const processedUrl = canvas.toDataURL('image/png', 0.95);
+        updateImageItem(index, { url: processedUrl });
+        showToast('🎭 背景优化完成！已应用边缘柔化效果', 'success');
+      };
+
+      const handleSubmit = (e) => {
+        console.log('🎯 步骤1: handleSubmit被调用');
+        console.log('📊 当前图片数量:', imageItems.length);
+        console.log('📊 图片数据:', imageItems);
+
+        if (imageItems.length === 0) {
+          console.log('❌ 验证失败：没有图片');
+          showToast('⚠️ 请上传至少一张衣物照片', 'warning');
+          return;
+        }
+        console.log('✅ 步骤2: 图片数量验证通过');
+
+        const hasEmptySeason = imageItems.some(item => item.season.length === 0);
+        console.log('🔍 检查季节:', imageItems.map(item => ({ name: item.name, season: item.season })));
+
+        if (hasEmptySeason) {
+          console.log('❌ 验证失败：有图片没有选择季节');
+          showToast('⚠️ 请为每张图片选择至少一个季节', 'warning');
+          return;
+        }
+        console.log('✅ 步骤3: 季节验证通过');
+
+        console.log('🚀 步骤4: 开始保存数据...');
+        let addedCount = 0;
+        imageItems.forEach((item, index) => {
+          const newItem = {
+            id: Date.now().toString() + '-' + index,
+            name: `${item.category}-${Date.now()}-${index + 1}`,
+            category: item.category,
+            color: item.color,
+            season: item.season,
+            style: item.style,
+            imageUrl: item.url,
+            wearCount: 0,
+            createdAt: new Date().toISOString(),
+          };
+          console.log(`💾 保存第 ${index + 1} 件衣物:`, newItem.name, newItem.category);
+          storage.addClothing(newItem);
+          addedCount++;
+        });
+        console.log(`✅ 步骤5: 成功保存 ${addedCount} 件衣物`);
+
+        // 验证保存是否成功
+        const savedData = storage.getClothes();
+        console.log('✅ 步骤6: localStorage验证，共有', savedData.length, '件衣物');
+        console.log('📊 完整数据:', savedData);
+
+        console.log('🎊 步骤7: 准备显示成功提示');
+        // 显示成功提示
+        setSavedCount(addedCount);
+        setShowSuccess(true);
+        console.log('✅ 成功提示状态已设置为 true');
+
+        // 清空图片列表
+        setImageItems([]);
+        console.log('🧹 图片列表已清空');
+
+        // 3秒后跳转
+        setTimeout(() => {
+          console.log('⏰ 3秒后，准备跳转...');
+          setShowSuccess(false);
+          setCurrentPage('filter');
+        }, 3000);
+      };
+
+      return (
+        <PageContainer onBack={() => setCurrentPage('home')} title="添加衣物">
+          {/* 成功提示浮层 */}
+          {showSuccess && (
+            <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
+              <div className="bg-white rounded-3xl p-8 max-w-md mx-4 text-center shadow-2xl animate-bounce">
+                <div className="text-6xl mb-4">✅</div>
+                <h2 className="text-2xl font-bold text-green-600 mb-2">保存成功！</h2>
+                <p className="text-gray-700 text-lg mb-4">
+                  已成功添加 <span className="text-purple-600 font-bold text-2xl">{savedCount}</span> 件衣物
+                </p>
+                <div className="bg-green-50 rounded-lg p-4 mb-4">
+                  <p className="text-sm text-green-800">
+                    {storage.getClothes().length} 件衣物已保存到衣橱
+                  </p>
+                </div>
+                <p className="text-sm text-gray-500">即将自动跳转到衣物管理...</p>
+              </div>
+            </div>
+          )}
+
+          {/* Toast 提示框（3秒后自动关闭） */}
+          {toast.show && (
+            <div className="fixed top-20 left-1/2 transform -translate-x-1/2 z-50 animate-bounce">
+              <div className={`px-6 py-4 rounded-xl shadow-2xl ${
+                toast.type === 'success' ? 'bg-green-500' :
+                toast.type === 'error' ? 'bg-red-500' :
+                toast.type === 'warning' ? 'bg-orange-500' :
+                'bg-blue-500'
+              } text-white font-medium text-center max-w-md`}>
+                {toast.message}
+              </div>
+            </div>
+          )}
+
+          <form
+            onSubmit={(e) => {
+              console.log('📝 Form onSubmit 触发');
+              e.preventDefault();
+              e.stopPropagation();
+              console.log('📝 调用 handleSubmit');
+              handleSubmit(e);
+            }}
+            className="space-y-6"
+          >
+            <div className="bg-white rounded-2xl shadow-lg p-6">
+              <h2 className="text-lg font-bold text-gray-800 mb-4">📝 默认设置（新上传的图片将使用这些设置）</h2>
+
+              <div className="mb-4">
+                <label className="block text-sm font-medium text-gray-700 mb-2">默认分类</label>
+                <div className="grid grid-cols-3 gap-3">
+                  {categories.map(cat => (
+                    <button
+                      key={cat}
+                      type="button"
+                      onClick={() => setDefaultSettings({ ...defaultSettings, category: cat })}
+                      className={`py-2 px-4 rounded-lg font-medium text-sm ${defaultSettings.category === cat ? 'bg-purple-500 text-white' : 'bg-gray-100 text-gray-700'}`}
+                    >
+                      {cat}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="mb-4">
+                <label className="block text-sm font-medium text-gray-700 mb-2">默认颜色</label>
+                <div className="flex items-center gap-4">
+                  <input
+                    type="color"
+                    value={defaultSettings.color}
+                    onChange={e => setDefaultSettings({ ...defaultSettings, color: e.target.value })}
+                    className="w-16 h-16 rounded-lg border-2 border-gray-300 cursor-pointer"
+                  />
+                  <span className="font-mono text-sm">{defaultSettings.color}</span>
+                </div>
+              </div>
+
+              <div className="mb-4">
+                <label className="block text-sm font-medium text-gray-700 mb-2">默认季节</label>
+                <div className="grid grid-cols-4 gap-3">
+                  {seasons.map(season => (
+                    <button
+                      key={season}
+                      type="button"
+                      onClick={() => toggleDefaultSeason(season)}
+                      className={`py-2 px-4 rounded-lg font-medium text-sm ${defaultSettings.season.includes(season) ? 'bg-blue-500 text-white' : 'bg-gray-100 text-gray-700'}`}
+                    >
+                      {season}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="mb-4">
+                <label className="block text-sm font-medium text-gray-700 mb-2">默认风格</label>
+                <div className="grid grid-cols-4 gap-2">
+                  {styles.map(style => (
+                    <button
+                      key={style}
+                      type="button"
+                      onClick={() => setDefaultSettings({ ...defaultSettings, style })}
+                      className={`py-2 px-2 rounded-lg font-medium text-xs ${defaultSettings.style === style ? 'bg-purple-500 text-white' : 'bg-gray-100 text-gray-700'}`}
+                    >
+                      {style}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {imageItems.length > 0 && (
+                <button
+                  type="button"
+                  onClick={applyDefaultToAll}
+                  className="w-full py-2 px-4 bg-orange-500 text-white rounded-lg hover:bg-orange-600 font-medium"
+                >
+                  🔄 将默认设置应用到所有已上传的图片
+                </button>
+              )}
+            </div>
+
+            <div className="bg-white rounded-2xl shadow-lg p-6">
+              <label className="block text-sm font-medium text-gray-700 mb-2">
+                📷 上传衣物照片（可多选，最多10件）
+              </label>
+              <div className="border-2 border-dashed border-purple-300 rounded-xl p-6 text-center bg-gradient-to-br from-purple-50 to-blue-50">
+                <label className="cursor-pointer">
+                  <div className="text-5xl mb-3">📷</div>
+                  <p className="text-gray-800 font-semibold mb-2 text-lg">点击上传图片（可多选）</p>
+                  <div className="inline-block bg-gradient-to-r from-blue-500 to-purple-500 text-white px-4 py-2 rounded-full text-sm font-medium mb-3">
+                    🤖 AI自动识别分类和颜色
+                  </div>
+                  <p className="text-sm text-gray-600">上传后会自动分析图片，智能识别衣物类型和主色调</p>
+                  <p className="text-xs text-orange-600 font-medium mt-2">⚠️ 一次最多上传10件衣物</p>
+                  <p className="text-xs text-gray-500 mt-1">识别不准？点击图片可手动调整</p>
+                  <input type="file" accept="image/*" multiple onChange={handleImageUpload} className="hidden" />
+                </label>
+              </div>
+            </div>
+
+            {imageItems.length > 0 && (
+              <div className="bg-white rounded-2xl shadow-lg p-6">
+                <h2 className="text-lg font-bold text-gray-800 mb-4">
+                  📋 已上传的图片 ({imageItems.length} 张)
+                  <span className="text-sm text-gray-500 font-normal ml-2">点击图片可单独编辑</span>
+                </h2>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                  {imageItems.map((item, index) => (
+                    <div
+                      key={index}
+                      className={`border-2 rounded-xl overflow-hidden ${editingIndex === index ? 'border-purple-500' : 'border-gray-200'}`}
+                    >
+                      <div className="relative">
+                        <img
+                          src={item.url}
+                          alt={`图片 ${index + 1}`}
+                          className="w-full h-48 object-cover cursor-pointer"
+                          onClick={() => setEditingIndex(editingIndex === index ? null : index)}
+                        />
+                        <button
+                          type="button"
+                          onClick={() => removeImage(index)}
+                          className="absolute top-2 right-2 bg-red-500 text-white rounded-full w-8 h-8 flex items-center justify-center hover:bg-red-600"
+                        >
+                          ×
+                        </button>
+                        <div className="absolute bottom-2 left-2 bg-black bg-opacity-70 text-white px-3 py-1 rounded-full text-xs">
+                          🤖 {item.category} · {item.style}
+                          {item.confidence && <span className="ml-1 text-green-300">({item.confidence}%)</span>}
+                        </div>
+                      </div>
+
+                      {editingIndex === index && (
+                        <div className="p-4 bg-purple-50 space-y-3">
+                          <div>
+                            <label className="block text-xs font-medium text-gray-700 mb-1">分类</label>
+                            <div className="grid grid-cols-3 gap-2">
+                              {categories.map(cat => (
+                                <button
+                                  key={cat}
+                                  type="button"
+                                  onClick={() => updateImageItem(index, { category: cat })}
+                                  className={`py-1 px-2 rounded text-xs font-medium ${item.category === cat ? 'bg-purple-500 text-white' : 'bg-white text-gray-700'}`}
+                                >
+                                  {cat}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+
+                          <div>
+                            <label className="block text-xs font-medium text-gray-700 mb-1">颜色</label>
+                            <div className="flex items-center gap-2">
+                              <input
+                                type="color"
+                                value={item.color}
+                                onChange={e => updateImageItem(index, { color: e.target.value })}
+                                className="w-12 h-12 rounded border cursor-pointer"
+                              />
+                              <span className="text-xs font-mono">{item.color}</span>
+                            </div>
+                          </div>
+
+                          <div>
+                            <label className="block text-xs font-medium text-gray-700 mb-1">季节</label>
+                            <div className="grid grid-cols-4 gap-2">
+                              {seasons.map(season => (
+                                <button
+                                  key={season}
+                                  type="button"
+                                  onClick={() => toggleSeason(index, season)}
+                                  className={`py-1 px-2 rounded text-xs font-medium ${item.season.includes(season) ? 'bg-blue-500 text-white' : 'bg-white text-gray-700'}`}
+                                >
+                                  {season}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+
+                          <div>
+                            <label className="block text-xs font-medium text-gray-700 mb-1">风格</label>
+                            <div className="grid grid-cols-4 gap-1">
+                              {styles.map(style => (
+                                <button
+                                  key={style}
+                                  type="button"
+                                  onClick={() => updateImageItem(index, { style })}
+                                  className={`py-1 px-1 rounded text-xs font-medium ${item.style === style ? 'bg-purple-500 text-white' : 'bg-white text-gray-700'}`}
+                                >
+                                  {style}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+
+                          {/* 图片优化按钮 */}
+                          <div className="pt-3 border-t border-purple-200">
+                            <label className="block text-xs font-medium text-gray-700 mb-2">🎨 AI智能优化</label>
+                            <div className="grid grid-cols-2 gap-2">
+                              <button
+                                type="button"
+                                onClick={() => optimizeImage(index)}
+                                className="py-2 px-3 bg-gradient-to-r from-blue-500 to-cyan-500 text-white rounded-lg text-xs font-medium hover:shadow-md transition-all"
+                              >
+                                ✨ 一键优化
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => removeBackground(index)}
+                                className="py-2 px-3 bg-gradient-to-r from-purple-500 to-pink-500 text-white rounded-lg text-xs font-medium hover:shadow-md transition-all"
+                              >
+                                🎭 背景优化
+                              </button>
+                            </div>
+                            <p className="text-xs text-gray-500 mt-2">
+                              • 一键优化：自动调整亮度、对比度<br/>
+                              • 背景优化：边缘柔化，突出主体
+                            </p>
+                          </div>
+                        </div>
+                      )}
+
+                      {editingIndex !== index && (
+                        <div className="p-3 bg-gray-50 text-xs text-gray-600">
+                          <div className="flex items-center gap-2 mb-1">
+                            <span>颜色:</span>
+                            <div className="w-4 h-4 rounded border" style={{ backgroundColor: item.color }}></div>
+                            <span>{item.color}</span>
+                          </div>
+                          <div>季节: {item.season.join('、')}</div>
+                          <div className="text-purple-600 mt-1 cursor-pointer" onClick={() => setEditingIndex(index)}>
+                            点击图片编辑 →
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {imageItems.length > 0 && (
+              <div className="bg-gradient-to-r from-purple-100 to-blue-100 rounded-2xl p-6 space-y-3">
+                <p className="text-center text-gray-700 mb-4">
+                  已准备 <span className="font-bold text-purple-600 text-xl">{imageItems.length}</span> 件衣物
+                </p>
+
+                {/* 直接点击保存按钮（不通过表单） */}
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    console.log('🔘 直接点击保存按钮');
+                    handleSubmit(e);
+                  }}
+                  className="w-full bg-gradient-to-r from-green-500 to-emerald-600 text-white py-4 px-6 rounded-xl font-bold text-lg shadow-lg hover:shadow-xl hover:scale-105 transition-all active:scale-95"
+                >
+                  💾 保存所有衣物到衣橱
+                </button>
+
+                {/* 测试按钮 */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    console.log('🧪 测试按钮点击');
+                    const testData = storage.getClothes();
+                    alert(`测试：当前localStorage中有 ${testData.length} 件衣物\n准备保存 ${imageItems.length} 件新衣物`);
+                  }}
+                  className="w-full bg-blue-500 text-white py-2 px-4 rounded-lg text-sm"
+                >
+                  🧪 测试：查看当前数据
+                </button>
+
+                <p className="text-center text-xs text-gray-500">
+                  点击后将保存到本地浏览器存储
+                </p>
+              </div>
+            )}
+          </form>
+        </PageContainer>
+      );
+    };
+
+    // ===== 衣物管理组件（支持分类视图）=====
+    const FilterClothing = ({ setCurrentPage }) => {
+      const [clothes, setClothes] = useState([]);
+      const [filteredClothes, setFilteredClothes] = useState([]);
+      const [filters, setFilters] = useState({ category: '', season: '', style: '', color: '' });
+      const [editingItem, setEditingItem] = useState(null);
+      const [viewMode, setViewMode] = useState('category'); // 'grid' 或 'category'
+
+      const categories = ['上衣', '裤子', '裙子', '外套', '鞋子', '配饰'];
+      const seasons = ['春', '夏', '秋', '冬'];
+      const styles = ['休闲', '正式', '运动', '时尚', '甜美', '复古', '街头', '简约', '韩系', '日系', '欧美', '学院风', '通勤', '度假', '民族风', '朋克'];
+
+      useEffect(() => {
+        console.log('🔄 FilterClothing 组件加载，读取衣物数据');
+        loadClothes();
+
+        // 每次显示时自动刷新数据
+        const intervalId = setInterval(() => {
+          const freshData = storage.getClothes();
+          console.log('🔄 定时检查数据，当前数量:', freshData.length);
+          if (freshData.length !== clothes.length) {
+            console.log('✅ 检测到数据变化，重新加载');
+            loadClothes();
+          }
+        }, 500);
+
+        return () => clearInterval(intervalId);
+      }, []);
+
+      useEffect(() => {
+        applyFilters();
+      }, [filters, clothes]);
+
+      const loadClothes = () => {
+        const data = storage.getClothes();
+        console.log('📦 loadClothes 读取到', data.length, '件衣物');
+        setClothes(data);
+      };
+
+      const applyFilters = () => {
+        let filtered = [...clothes];
+        if (filters.category) filtered = filtered.filter(item => item.category === filters.category);
+        if (filters.season) filtered = filtered.filter(item => item.season.includes(filters.season));
+        if (filters.style) filtered = filtered.filter(item => item.style === filters.style);
+        if (filters.color) {
+          filtered = filtered.filter(item =>
+            item.color.toLowerCase().includes(filters.color.toLowerCase())
+          );
+        }
+        setFilteredClothes(filtered);
+      };
+
+      const handleDelete = (id) => {
+        if (confirm('确定要删除这件衣物吗？')) {
+          storage.deleteClothing(id);
+          loadClothes();
+        }
+      };
+
+      const handleEdit = (item) => {
+        setEditingItem({...item});
+      };
+
+      const handleSaveEdit = () => {
+        if (!editingItem) return;
+        if (editingItem.season.length === 0) {
+          alert('请选择至少一个季节');
+          return;
+        }
+        storage.updateClothing(editingItem.id, editingItem);
+        setEditingItem(null);
+        loadClothes();
+        alert('修改成功！');
+      };
+
+      const toggleEditSeason = (season) => {
+        setEditingItem(prev => ({
+          ...prev,
+          season: prev.season.includes(season)
+            ? prev.season.filter(s => s !== season)
+            : [...prev.season, season],
+        }));
+      };
+
+      // 按分类分组
+      const getGroupedClothes = () => {
+        const grouped = {};
+        categories.forEach(cat => {
+          grouped[cat] = filteredClothes.filter(item => item.category === cat);
+        });
+        return grouped;
+      };
+
+      const groupedClothes = getGroupedClothes();
+
+      const ClothingCard = ({ item }) => (
+        <div className="bg-white rounded-xl shadow-lg overflow-hidden">
+          <div className="aspect-square overflow-hidden bg-gray-100">
+            <img src={item.imageUrl} alt={item.name} className="w-full h-full object-cover" />
+          </div>
+          <div className="p-4">
+            <h3 className="font-semibold text-gray-800 mb-2 truncate">{item.name}</h3>
+            <div className="space-y-1 text-sm text-gray-600 mb-3">
+              <p>分类: {item.category}</p>
+              <div className="flex items-center gap-2">
+                <span>颜色:</span>
+                <div
+                  className="w-6 h-6 rounded border-2 border-gray-300"
+                  style={{ backgroundColor: item.color }}
+                  title={item.color}
+                ></div>
+                <span className="text-xs font-mono">{item.color}</span>
+              </div>
+              <p>风格: {item.style}</p>
+              <p>季节: {item.season.join('、')}</p>
+              <p>穿着次数: {item.wearCount} 次</p>
+            </div>
+            <div className="flex gap-2">
+              <button onClick={() => handleEdit(item)} className="flex-1 py-2 bg-blue-50 text-blue-600 rounded-lg hover:bg-blue-100 text-sm">
+                ✏️ 编辑
+              </button>
+              <button onClick={() => handleDelete(item.id)} className="flex-1 py-2 bg-red-50 text-red-600 rounded-lg hover:bg-red-100 text-sm">
+                🗑️ 删除
+              </button>
+            </div>
+          </div>
+        </div>
+      );
+
+      return (
+        <PageContainer onBack={() => setCurrentPage('home')} title="衣物管理">
+          <div onClick={e => e.stopPropagation()}>
+            {editingItem && (
+              <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4" onClick={() => setEditingItem(null)}>
+                <div className="bg-white rounded-2xl p-6 max-w-2xl w-full max-h-[90vh] overflow-y-auto" onClick={e => e.stopPropagation()}>
+                  <h2 className="text-2xl font-bold text-gray-800 mb-4">✏️ 编辑衣物</h2>
+
+                  <div className="mb-4">
+                    <img src={editingItem.imageUrl} alt={editingItem.name} className="w-full h-64 object-cover rounded-lg" />
+                  </div>
+
+                  <div className="space-y-4">
+                    <div>
+                      <label className="block text-sm font-medium text-gray-700 mb-2">名称</label>
+                      <input
+                        type="text"
+                        value={editingItem.name}
+                        onChange={e => setEditingItem({...editingItem, name: e.target.value})}
+                        className="w-full px-4 py-2 border rounded-lg"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-sm font-medium text-gray-700 mb-2">分类</label>
+                      <div className="grid grid-cols-3 gap-3">
+                        {categories.map(cat => (
+                          <button
+                            key={cat}
+                            type="button"
+                            onClick={() => setEditingItem({...editingItem, category: cat})}
+                            className={`py-2 px-4 rounded-lg font-medium ${editingItem.category === cat ? 'bg-purple-500 text-white' : 'bg-gray-100 text-gray-700'}`}
+                          >
+                            {cat}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="block text-sm font-medium text-gray-700 mb-2">颜色</label>
+                      <div className="flex items-center gap-4">
+                        <input
+                          type="color"
+                          value={editingItem.color}
+                          onChange={e => setEditingItem({...editingItem, color: e.target.value})}
+                          className="w-16 h-16 rounded-lg border cursor-pointer"
+                        />
+                        <span className="font-mono">{editingItem.color}</span>
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="block text-sm font-medium text-gray-700 mb-2">季节</label>
+                      <div className="grid grid-cols-4 gap-3">
+                        {seasons.map(season => (
+                          <button
+                            key={season}
+                            type="button"
+                            onClick={() => toggleEditSeason(season)}
+                            className={`py-2 px-4 rounded-lg font-medium ${editingItem.season.includes(season) ? 'bg-blue-500 text-white' : 'bg-gray-100 text-gray-700'}`}
+                          >
+                            {season}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="block text-sm font-medium text-gray-700 mb-2">风格</label>
+                      <div className="grid grid-cols-4 gap-2">
+                        {styles.map(style => (
+                          <button
+                            key={style}
+                            type="button"
+                            onClick={() => setEditingItem({...editingItem, style})}
+                            className={`py-2 px-2 rounded-lg font-medium text-xs ${editingItem.style === style ? 'bg-purple-500 text-white' : 'bg-gray-100 text-gray-700'}`}
+                          >
+                            {style}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="flex gap-3 pt-4">
+                      <button
+                        onClick={handleSaveEdit}
+                        className="flex-1 bg-green-500 text-white py-3 rounded-lg font-medium hover:bg-green-600"
+                      >
+                        💾 保存修改
+                      </button>
+                      <button
+                        onClick={() => setEditingItem(null)}
+                        className="flex-1 bg-gray-300 text-gray-700 py-3 rounded-lg font-medium hover:bg-gray-400"
+                      >
+                        取消
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            <div className="bg-white rounded-2xl shadow-lg p-6 mb-8">
+              <div className="flex items-center justify-between mb-4">
+                <h2 className="text-lg font-semibold text-gray-800">🔍 筛选条件</h2>
+                <div className="flex gap-2">
+                  <button
+                    onClick={() => setViewMode('category')}
+                    className={`px-4 py-2 rounded-lg text-sm font-medium ${viewMode === 'category' ? 'bg-purple-500 text-white' : 'bg-gray-100 text-gray-700'}`}
+                  >
+                    📂 分类视图
+                  </button>
+                  <button
+                    onClick={() => setViewMode('grid')}
+                    className={`px-4 py-2 rounded-lg text-sm font-medium ${viewMode === 'grid' ? 'bg-purple-500 text-white' : 'bg-gray-100 text-gray-700'}`}
+                  >
+                    ⊞ 网格视图
+                  </button>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-2">分类</label>
+                  <select value={filters.category} onChange={e => setFilters({ ...filters, category: e.target.value })} className="w-full px-4 py-2 border rounded-lg">
+                    <option value="">全部</option>
+                    {categories.map(cat => <option key={cat} value={cat}>{cat}</option>)}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-2">季节</label>
+                  <select value={filters.season} onChange={e => setFilters({ ...filters, season: e.target.value })} className="w-full px-4 py-2 border rounded-lg">
+                    <option value="">全部</option>
+                    {seasons.map(s => <option key={s} value={s}>{s}</option>)}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-2">风格</label>
+                  <select value={filters.style} onChange={e => setFilters({ ...filters, style: e.target.value })} className="w-full px-4 py-2 border rounded-lg">
+                    <option value="">全部</option>
+                    {styles.map(s => <option key={s} value={s}>{s}</option>)}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-2">颜色代码</label>
+                  <input type="text" value={filters.color} onChange={e => setFilters({ ...filters, color: e.target.value })} className="w-full px-4 py-2 border rounded-lg" placeholder="如: #ff0000" />
+                </div>
+              </div>
+              <button onClick={() => setFilters({ category: '', season: '', style: '', color: '' })} className="mt-4 text-purple-600 font-medium">清除筛选</button>
+            </div>
+
+            <div className="mb-4">
+              <p className="text-gray-600">找到 <span className="font-bold text-purple-600">{filteredClothes.length}</span> 件衣物</p>
+            </div>
+
+            {filteredClothes.length === 0 ? (
+              <div className="bg-white rounded-2xl shadow-lg p-12 text-center">
+                <p className="text-gray-500 text-lg">暂无衣物</p>
+                <button onClick={() => setCurrentPage('add')} className="mt-4 text-purple-600 font-medium">去添加衣物</button>
+              </div>
+            ) : viewMode === 'category' ? (
+              // 分类视图
+              <div className="space-y-8">
+                {categories.map(category => {
+                  const items = groupedClothes[category];
+                  if (items.length === 0) return null;
+                  return (
+                    <div key={category} className="bg-white rounded-2xl shadow-lg p-6">
+                      <h3 className="text-xl font-bold text-gray-800 mb-4 flex items-center gap-2">
+                        <span className="bg-purple-100 text-purple-600 px-3 py-1 rounded-lg">{category}</span>
+                        <span className="text-sm text-gray-500">({items.length} 件)</span>
+                      </h3>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+                        {items.map(item => <ClothingCard key={item.id} item={item} />)}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            ) : (
+              // 网格视图
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
+                {filteredClothes.map(item => <ClothingCard key={item.id} item={item} />)}
+              </div>
+            )}
+          </div>
+        </PageContainer>
+      );
+    };
+
+    // ===== 今日穿搭组件（显示风格数量+混搭选项）=====
+    const TodayOutfit = ({ setCurrentPage }) => {
+      const [clothes, setClothes] = useState([]);
+      const [recommendation, setRecommendation] = useState([]);
+      const [outfitScore, setOutfitScore] = useState(0); // 穿搭评分
+      const [selectedSeason, setSelectedSeason] = useState('');
+      const [selectedStyle, setSelectedStyle] = useState('');
+      const [allowMixStyle, setAllowMixStyle] = useState(false);
+      const [weather, setWeather] = useState(null);
+      const [weatherLoading, setWeatherLoading] = useState(false);
+      const [city, setCity] = useState('北京');
+
+      const seasons = ['春', '夏', '秋', '冬'];
+      const styles = ['休闲', '正式', '运动', '时尚', '甜美', '复古', '街头', '简约', '韩系', '日系', '欧美', '学院风', '通勤', '度假', '民族风', '朋克'];
+
+      useEffect(() => {
+        setClothes(storage.getClothes());
+        const month = new Date().getMonth() + 1;
+        if (month >= 3 && month <= 5) setSelectedSeason('春');
+        else if (month >= 6 && month <= 8) setSelectedSeason('夏');
+        else if (month >= 9 && month <= 11) setSelectedSeason('秋');
+        else setSelectedSeason('冬');
+        fetchWeather();
+      }, []);
+
+      // 📍 自动定位获取天气
+      const autoLocateWeather = async () => {
+        setWeatherLoading(true);
+
+        if (!navigator.geolocation) {
+          alert('您的浏览器不支持定位功能');
+          setWeatherLoading(false);
+          return;
+        }
+
+        navigator.geolocation.getCurrentPosition(
+          async (position) => {
+            const { latitude, longitude } = position.coords;
+            console.log('📍 获取到位置:', latitude, longitude);
+
+            try {
+              // 使用经纬度查询天气
+              const response = await fetch(`https://wttr.in/${latitude},${longitude}?format=j1&lang=zh`);
+              const data = await response.json();
+
+              const current = data.current_condition[0];
+              const locationName = data.nearest_area[0].areaName[0].value || '当前位置';
+
+              setCity(locationName);
+              setWeather({
+                temp: current.temp_C,
+                feelsLike: current.FeelsLikeC,
+                condition: current.lang_zh[0].value,
+                humidity: current.humidity,
+                windSpeed: current.windspeedKmph,
+                uvIndex: current.uvIndex,
+                rainChance: data.weather[0].hourly[new Date().getHours() / 3]?.chanceofrain || 0
+              });
+
+              alert(`📍 已定位到：${locationName}`);
+            } catch (error) {
+              console.error('获取天气失败:', error);
+              alert('定位成功但获取天气失败，请手动输入城市');
+            }
+            setWeatherLoading(false);
+          },
+          (error) => {
+            console.error('定位失败:', error);
+            alert('定位失败，请允许浏览器访问位置信息\n或手动输入城市名称');
+            setWeatherLoading(false);
+          }
+        );
+      };
+
+      // 获取天气数据
+      const fetchWeather = async () => {
+        setWeatherLoading(true);
+        try {
+          // 使用免费的wttr.in API（无需API key，支持中文城市）
+          const response = await fetch(`https://wttr.in/${encodeURIComponent(city)}?format=j1&lang=zh`);
+          const data = await response.json();
+
+          const current = data.current_condition[0];
+          setWeather({
+            temp: current.temp_C,
+            feelsLike: current.FeelsLikeC,
+            condition: current.lang_zh[0].value,
+            humidity: current.humidity,
+            windSpeed: current.windspeedKmph,
+            uvIndex: current.uvIndex,
+            // 降雨概率从未来天气获取
+            rainChance: data.weather[0].hourly[new Date().getHours() / 3]?.chanceofrain || 0
+          });
+        } catch (error) {
+          console.error('获取天气失败:', error);
+          // 使用模拟数据作为备选
+          setWeather({
+            temp: 20,
+            feelsLike: 18,
+            condition: '晴',
+            humidity: 60,
+            windSpeed: 10,
+            uvIndex: 5,
+            rainChance: 10
+          });
+        }
+        setWeatherLoading(false);
+      };
+
+      // 计算每种风格的衣物数量
+      const getStyleCount = (style) => {
+        return clothes.filter(item =>
+          item.style === style && item.season.includes(selectedSeason)
+        ).length;
+      };
+
+      const selectRandomItem = (items) => {
+        const sorted = [...items].sort((a, b) => a.wearCount - b.wearCount);
+        const topItems = sorted.slice(0, Math.max(3, Math.ceil(items.length * 0.3)));
+        return topItems[Math.floor(Math.random() * topItems.length)];
+      };
+
+      // 🧠 智能推测衣物厚度（薄/中/厚）
+      const guessThickness = (item) => {
+        const name = item.name.toLowerCase();
+        const category = item.category;
+
+        // 根据名称关键词判断
+        const thinKeywords = ['t恤', 't-shirt', 'tee', '背心', '吊带', '短袖', '衬衫', '薄', '雪纺', '真丝', '轻薄'];
+        const thickKeywords = ['毛衣', '大衣', '羽绒', '棉服', '加绒', '加厚', '厚', '绒', '呢子', '风衣'];
+
+        // 检查名称是否包含厚度关键词
+        const isThin = thinKeywords.some(keyword => name.includes(keyword));
+        const isThick = thickKeywords.some(keyword => name.includes(keyword));
+
+        if (isThick) return 'thick';
+        if (isThin) return 'thin';
+
+        // 根据类别和季节推测
+        if (category === '外套') {
+          // 外套默认中等，除非明确标记
+          if (item.season.includes('夏') && !item.season.includes('冬')) return 'thin';
+          if (item.season.includes('冬')) return 'thick';
+          return 'medium';
+        }
+
+        if (category === '上衣') {
+          // 上衣默认薄
+          if (item.season.includes('冬') && !item.season.includes('夏')) return 'medium';
+          return 'thin';
+        }
+
+        if (category === '裤子' || category === '裙子') {
+          // 裤子和裙子默认薄到中等
+          if (item.season.includes('冬') && !item.season.includes('夏')) return 'medium';
+          return 'thin';
+        }
+
+        return 'medium'; // 默认中等
+      };
+
+      // 👗 智能推测裙子类型（连衣裙/吊带裙/短裙/长裙）
+      const guessDressType = (item) => {
+        if (item.category !== '裙子') return null;
+        const name = item.name.toLowerCase();
+
+        if (name.includes('连衣') || name.includes('dress')) return 'dress';
+        if (name.includes('吊带') || name.includes('cami')) return 'cami';
+        if (name.includes('短') || name.includes('mini')) return 'short';
+        if (name.includes('长') || name.includes('maxi') || name.includes('长款')) return 'long';
+
+        return 'medium'; // 默认中长裙
+      };
+
+      // 👟 智能推测鞋子类型
+      const guessShoeType = (item) => {
+        if (item.category !== '鞋子') return null;
+        const name = item.name.toLowerCase();
+
+        if (name.includes('长靴') || name.includes('高筒靴')) return 'long-boot';
+        if (name.includes('短靴') || name.includes('ankle')) return 'short-boot';
+        if (name.includes('运动') || name.includes('sneaker') || name.includes('球鞋')) return 'sneaker';
+        if (name.includes('高跟') || name.includes('heel')) return 'heel';
+        if (name.includes('凉鞋') || name.includes('sandal')) return 'sandal';
+        if (name.includes('平底') || name.includes('flat')) return 'flat';
+
+        return 'casual'; // 默认休闲鞋
+      };
+
+      // 🎨 颜色协调性算法
+      const getColorHarmony = (colors) => {
+        // 提取主要颜色
+        const colorNames = colors.map(c => {
+          const hex = c.toLowerCase();
+          // 黑白灰百搭色
+          if (hex.includes('000000') || hex.includes('ffffff') || hex.includes('灰') || hex.includes('黑') || hex.includes('白')) {
+            return 'neutral';
+          }
+          // 简化颜色判断
+          const r = parseInt(hex.slice(1, 3), 16);
+          const g = parseInt(hex.slice(3, 5), 16);
+          const b = parseInt(hex.slice(5, 7), 16);
+
+          if (r > 200 && g < 100 && b < 100) return 'red';
+          if (r < 100 && g > 200 && b < 100) return 'green';
+          if (r < 100 && g < 100 && b > 200) return 'blue';
+          if (r > 150 && g > 150 && b < 100) return 'yellow';
+          if (r > 200 && g > 200 && b > 200) return 'white';
+          if (r < 50 && g < 50 && b < 50) return 'black';
+          return 'other';
+        });
+
+        const neutralCount = colorNames.filter(c => c === 'neutral' || c === 'white' || c === 'black').length;
+        const uniqueColors = [...new Set(colorNames.filter(c => c !== 'neutral' && c !== 'white' && c !== 'black'))];
+
+        // 评分规则
+        if (neutralCount >= colors.length - 1) return 30; // 基本都是百搭色，满分
+        if (uniqueColors.length <= 2) return 25; // 最多2种主色
+        if (uniqueColors.length === 3) return 15; // 3种主色
+        return 5; // 超过3种主色
+      };
+
+      // 👔 风格强约束检查
+      const checkStyleCompatibility = (items) => {
+        const styles = items.map(item => item.style);
+        const uniqueStyles = [...new Set(styles)];
+
+        // 正式风格不能混搭运动风格
+        if (styles.includes('正式') && styles.includes('运动')) return 0;
+
+        // 风格完全一致
+        if (uniqueStyles.length === 1) return 30;
+
+        // 允许的混搭组合
+        const compatibleMix = [
+          ['休闲', '简约'], ['休闲', '街头'], ['时尚', '简约'],
+          ['韩系', '简约'], ['日系', '简约'], ['甜美', '简约']
+        ];
+
+        if (uniqueStyles.length === 2) {
+          const sorted = uniqueStyles.sort();
+          if (compatibleMix.some(mix => mix[0] === sorted[0] && mix[1] === sorted[1])) {
+            return 20;
+          }
+          return 10;
+        }
+
+        return 5; // 3种以上风格混搭
+      };
+
+      // 🌡️ 温度适配性检查
+      const checkTemperatureMatch = (outfit, temp) => {
+        if (!temp) return 10; // 没有天气数据，给基础分
+
+        const categories = outfit.map(item => item.category);
+        const hasJacket = categories.includes('外套');
+        const hasDress = categories.includes('裙子');
+
+        let score = 20;
+
+        // 低温检查（<10°C）
+        if (temp < 10) {
+          if (!hasJacket) score -= 10; // 太冷不穿外套扣分
+        }
+
+        // 高温检查（>28°C）
+        if (temp > 28) {
+          if (hasJacket) score -= 10; // 太热穿外套扣分
+        }
+
+        // 中温最灵活（10-28°C）
+        return Math.max(0, score);
+      };
+
+      // 🧥 专业搭配规则：季节-外套约束
+      const checkSeasonJacketRule = (outfit, season, temp) => {
+        const jacket = outfit.find(item => item.category === '外套');
+        if (!jacket) return 0; // 没有外套，不扣分也不加分
+
+        const jacketThickness = guessThickness(jacket);
+        let penalty = 0;
+
+        // 夏季规则（最严格）
+        if (season === '夏') {
+          if (temp && temp > 26) {
+            // 夏季高温穿厚外套严重扣分
+            if (jacketThickness === 'thick') penalty = -30;
+            else if (jacketThickness === 'medium') penalty = -15;
+            else penalty = -5; // 即使薄外套也略扣分
+          } else if (temp && temp > 22) {
+            // 夏季温和天气
+            if (jacketThickness === 'thick') penalty = -20;
+            else if (jacketThickness === 'medium') penalty = -10;
+          }
+        }
+
+        // 冬季规则
+        if (season === '冬') {
+          if (temp && temp < 10) {
+            // 冬季低温不穿厚外套扣分
+            if (jacketThickness === 'thin') penalty = -15;
+            else if (jacketThickness === 'medium') penalty = -5;
+          }
+        }
+
+        return penalty;
+      };
+
+      // 🧵 叠穿合理性检查
+      const checkLayeringRule = (outfit) => {
+        const top = outfit.find(item => item.category === '上衣');
+        const jacket = outfit.find(item => item.category === '外套');
+
+        if (!top || !jacket) return 0; // 没有叠穿，不检查
+
+        const topThickness = guessThickness(top);
+        const jacketThickness = guessThickness(jacket);
+
+        // 厚+厚 = 臃肿，扣分
+        if (topThickness === 'thick' && jacketThickness === 'thick') {
+          return -20;
+        }
+
+        // 中+厚 或 厚+中 = 略显臃肿
+        if ((topThickness === 'medium' && jacketThickness === 'thick') ||
+            (topThickness === 'thick' && jacketThickness === 'medium')) {
+          return -10;
+        }
+
+        // 外套应该比内搭厚或同厚度，否则不合理
+        const thicknessOrder = { thin: 1, medium: 2, thick: 3 };
+        if (thicknessOrder[jacketThickness] < thicknessOrder[topThickness]) {
+          return -15; // 薄外套配厚内搭不合理
+        }
+
+        return 0; // 合理的叠穿
+      };
+
+      // 👗 裙子+外套搭配规则
+      const checkDressJacketRule = (outfit, season, temp) => {
+        const dress = outfit.find(item => item.category === '裙子');
+        const jacket = outfit.find(item => item.category === '外套');
+
+        if (!dress || !jacket) return 0;
+
+        const dressType = guessDressType(dress);
+        const jacketThickness = guessThickness(jacket);
+
+        let penalty = 0;
+
+        // 夏季连衣裙+外套不协调
+        if (season === '夏' && dressType === 'dress' && temp && temp > 25) {
+          penalty = -20;
+        }
+
+        // 吊带裙必须配外套，但夏季吊带裙+厚外套怪异
+        if (dressType === 'cami') {
+          if (season === '夏' && jacketThickness === 'thick') {
+            penalty = -15;
+          }
+        }
+
+        return penalty;
+      };
+
+      // 👖👟 裤子+鞋子搭配规则
+      const checkPantsShoesRule = (outfit) => {
+        const pants = outfit.find(item => item.category === '裤子');
+        const shoes = outfit.find(item => item.category === '鞋子');
+
+        if (!pants || !shoes) return 0;
+
+        const shoeType = guessShoeType(shoes);
+        const pantsName = pants.name.toLowerCase();
+
+        let penalty = 0;
+
+        // 短裤+长靴 = 违和
+        if (pantsName.includes('短裤') && shoeType === 'long-boot') {
+          penalty = -25;
+        }
+
+        // 阔腿裤+厚重靴子 = 显矮显胖
+        if (pantsName.includes('阔腿') && shoeType === 'long-boot') {
+          penalty = -15;
+        }
+
+        return penalty;
+      };
+
+      // ⭐ 搭配评分系统（升级版，含专业规则）
+      const scoreOutfit = (outfit, temp, season) => {
+        if (outfit.length === 0) return 0;
+
+        let totalScore = 100; // 从满分开始，违反规则就扣分
+
+        // === 基础评分 (正向加分) ===
+
+        // 1. 颜色协调性 (30分)
+        const colors = outfit.map(item => item.color);
+        const colorScore = getColorHarmony(colors);
+        totalScore = totalScore - 30 + colorScore; // 替换初始分
+
+        // 2. 风格一致性 (30分)
+        const styleScore = checkStyleCompatibility(outfit);
+        totalScore = totalScore - 30 + styleScore; // 替换初始分
+
+        // 3. 温度适配性 (20分)
+        const tempScore = checkTemperatureMatch(outfit, temp);
+        totalScore = totalScore - 20 + tempScore; // 替换初始分
+
+        // 4. 穿着均衡性 (20分) - 优先推荐穿得少的
+        const avgWearCount = outfit.reduce((sum, item) => sum + item.wearCount, 0) / outfit.length;
+        const maxWearCount = Math.max(...clothes.map(item => item.wearCount), 1);
+        const wearScore = Math.max(0, 20 - (avgWearCount / maxWearCount) * 20);
+        totalScore = totalScore - 20 + wearScore; // 替换初始分
+
+        // === 专业规则检查 (扣分项) ===
+
+        // 5. 季节-外套约束（夏季外套严格扣分）
+        const seasonJacketPenalty = checkSeasonJacketRule(outfit, season, temp);
+        totalScore += seasonJacketPenalty;
+
+        // 6. 叠穿合理性（厚+厚臃肿）
+        const layeringPenalty = checkLayeringRule(outfit);
+        totalScore += layeringPenalty;
+
+        // 7. 裙子+外套搭配
+        const dressJacketPenalty = checkDressJacketRule(outfit, season, temp);
+        totalScore += dressJacketPenalty;
+
+        // 8. 裤子+鞋子搭配
+        const pantsShoePenalty = checkPantsShoesRule(outfit);
+        totalScore += pantsShoePenalty;
+
+        // 确保分数在 0-100 之间
+        return Math.max(0, Math.min(100, totalScore));
+      };
+
+      const generateRecommendation = () => {
+        if (clothes.length === 0) {
+          alert('衣橱里还没有衣物，先去添加吧！');
+          return;
+        }
+
+        if (!selectedSeason) {
+          alert('请先选择季节');
+          return;
+        }
+
+        console.log('🎯 开始生成智能穿搭推荐...');
+
+        let filteredClothes = clothes.filter(item => item.season.includes(selectedSeason));
+
+        // 如果选择了风格且不允许混搭
+        if (selectedStyle && !allowMixStyle) {
+          filteredClothes = filteredClothes.filter(item => item.style === selectedStyle);
+
+          if (filteredClothes.length === 0) {
+            const suggestion = confirm(
+              `没有找到适合${selectedSeason}季且风格为${selectedStyle}的衣物。\n\n` +
+              `建议：\n1. 点击"确定"开启混搭模式，搭配其他风格的衣物\n2. 点击"取消"去添加${selectedStyle}风格的衣物`
+            );
+
+            if (suggestion) {
+              setAllowMixStyle(true);
+              filteredClothes = clothes.filter(item => item.season.includes(selectedSeason));
+            } else {
+              setCurrentPage('add');
+              return;
+            }
+          }
+        }
+
+        if (filteredClothes.length === 0) {
+          alert(`没有找到适合${selectedSeason}季的衣物`);
+          return;
+        }
+
+        const byCategory = {};
+        filteredClothes.forEach(item => {
+          if (!byCategory[item.category]) byCategory[item.category] = [];
+          byCategory[item.category].push(item);
+        });
+
+        // 🎲 生成多个候选穿搭组合（最多尝试20个）
+        const candidates = [];
+        const maxAttempts = 20;
+
+        for (let i = 0; i < maxAttempts; i++) {
+          const outfit = [];
+
+          // 1. 选择主体（裙子 或 上衣+裤子）
+          const hasTop = byCategory['上衣']?.length > 0;
+          const hasDress = byCategory['裙子']?.length > 0;
+          const hasPants = byCategory['裤子']?.length > 0;
+
+          if (hasDress && hasTop) {
+            // 50%概率选择裙子或上衣
+            if (Math.random() > 0.5) {
+              outfit.push(selectRandomItem(byCategory['裙子']));
+            } else {
+              outfit.push(selectRandomItem(byCategory['上衣']));
+              if (hasPants) {
+                outfit.push(selectRandomItem(byCategory['裤子']));
+              }
+            }
+          } else if (hasDress) {
+            outfit.push(selectRandomItem(byCategory['裙子']));
+          } else if (hasTop) {
+            outfit.push(selectRandomItem(byCategory['上衣']));
+            if (hasPants) {
+              outfit.push(selectRandomItem(byCategory['裤子']));
+            }
+          }
+
+          // 2. 外套（根据温度智能决定）
+          if (byCategory['外套']?.length > 0) {
+            let jacketChance = 0.3;
+            if (weather) {
+              if (weather.temp < 15) jacketChance = 0.9;
+              else if (weather.temp < 20) jacketChance = 0.7;
+              else if (weather.temp > 28) jacketChance = 0.1;
+              else if (weather.rainChance > 50) jacketChance = 0.8;
+            }
+            if (Math.random() < jacketChance) {
+              outfit.push(selectRandomItem(byCategory['外套']));
+            }
+          }
+
+          // 3. 鞋子（必选）
+          if (byCategory['鞋子']?.length > 0) {
+            outfit.push(selectRandomItem(byCategory['鞋子']));
+          }
+
+          // 4. 配饰（可选，根据紫外线）
+          if (byCategory['配饰']?.length > 0) {
+            let accessoryChance = 0.5;
+            if (weather && weather.uvIndex > 7) accessoryChance = 0.8;
+            if (Math.random() < accessoryChance) {
+              outfit.push(selectRandomItem(byCategory['配饰']));
+            }
+          }
+
+          // 计算这个组合的得分（包含专业规则检查）
+          const score = scoreOutfit(outfit, weather?.temp, selectedSeason);
+          candidates.push({ outfit, score });
+
+          console.log(`候选 ${i + 1}: 得分 ${score.toFixed(1)}`, outfit.map(item => `${item.category}(${item.style})`));
+        }
+
+        // 选择得分最高的组合
+        candidates.sort((a, b) => b.score - a.score);
+        const bestOutfit = candidates[0];
+
+        console.log(`✅ 最佳穿搭得分: ${bestOutfit.score.toFixed(1)}分`);
+        setRecommendation(bestOutfit.outfit);
+        setOutfitScore(bestOutfit.score);
+      };
+
+      const confirmOutfit = () => {
+        if (recommendation.length === 0) {
+          alert('请先生成推荐');
+          return;
+        }
+        const today = new Date().toISOString().split('T')[0];
+        const itemIds = recommendation.map(item => item.id);
+        storage.addWearRecord({ date: today, itemIds });
+        storage.incrementWearCount(itemIds);
+        alert('穿搭已记录！');
+        setClothes(storage.getClothes());
+      };
+
+      return (
+        <PageContainer onBack={() => setCurrentPage('home')} title="今日穿搭">
+          <div onClick={e => e.stopPropagation()}>
+            {/* 天气卡片 */}
+            {weather && (
+              <div className="bg-gradient-to-br from-blue-400 to-blue-600 rounded-2xl shadow-lg p-6 mb-6 text-white">
+                <div className="flex items-center justify-between mb-4">
+                  <h2 className="text-lg font-semibold">🌤️ 实时天气</h2>
+                  <div className="flex items-center gap-2">
+                    <button
+                      onClick={autoLocateWeather}
+                      disabled={weatherLoading}
+                      className="px-3 py-1 bg-green-500 hover:bg-green-600 rounded-lg text-sm font-medium flex items-center gap-1"
+                      title="自动定位获取天气"
+                    >
+                      📍 定位
+                    </button>
+                    <input
+                      type="text"
+                      value={city}
+                      onChange={(e) => setCity(e.target.value)}
+                      className="px-3 py-1 rounded-lg text-sm text-gray-800 w-24"
+                      placeholder="城市"
+                    />
+                    <button
+                      onClick={fetchWeather}
+                      disabled={weatherLoading}
+                      className="px-3 py-1 bg-white bg-opacity-20 hover:bg-opacity-30 rounded-lg text-sm font-medium"
+                    >
+                      {weatherLoading ? '...' : '刷新'}
+                    </button>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+                  <div className="bg-white bg-opacity-10 rounded-lg p-3">
+                    <p className="text-xs text-blue-100 mb-1">温度</p>
+                    <p className="text-2xl font-bold">{weather.temp}°C</p>
+                    <p className="text-xs text-blue-100">体感 {weather.feelsLike}°C</p>
+                  </div>
+
+                  <div className="bg-white bg-opacity-10 rounded-lg p-3">
+                    <p className="text-xs text-blue-100 mb-1">天气</p>
+                    <p className="text-lg font-semibold">{weather.condition}</p>
+                    <p className="text-xs text-blue-100">降雨 {weather.rainChance}%</p>
+                  </div>
+
+                  <div className="bg-white bg-opacity-10 rounded-lg p-3">
+                    <p className="text-xs text-blue-100 mb-1">紫外线</p>
+                    <p className="text-2xl font-bold">{weather.uvIndex}</p>
+                    <p className="text-xs text-blue-100">
+                      {weather.uvIndex < 3 ? '低' : weather.uvIndex < 6 ? '中等' : weather.uvIndex < 8 ? '高' : '极高'}
+                    </p>
+                  </div>
+
+                  <div className="bg-white bg-opacity-10 rounded-lg p-3">
+                    <p className="text-xs text-blue-100 mb-1">风速</p>
+                    <p className="text-2xl font-bold">{weather.windSpeed}</p>
+                    <p className="text-xs text-blue-100">km/h</p>
+                  </div>
+                </div>
+
+                {/* 智能穿衣建议 */}
+                <div className="mt-4 bg-white bg-opacity-10 rounded-lg p-3">
+                  <p className="text-xs text-blue-100 mb-2">💡 智能穿衣建议</p>
+                  <p className="text-sm">
+                    {weather.temp < 10 && '天气较冷，建议穿着保暖外套'}
+                    {weather.temp >= 10 && weather.temp < 20 && '天气凉爽，可以穿薄外套'}
+                    {weather.temp >= 20 && weather.temp < 28 && '天气舒适，适合轻便穿着'}
+                    {weather.temp >= 28 && '天气炎热，建议穿着清凉'}
+                    {weather.rainChance > 50 && '，注意携带雨具'}
+                    {weather.uvIndex > 7 && '，紫外线强，建议戴帽子或太阳镜'}
+                  </p>
+                </div>
+              </div>
+            )}
+
+            <div className="bg-white rounded-2xl shadow-lg p-6 mb-6">
+              <h2 className="text-lg font-semibold text-gray-800 mb-4">⚙️ 穿搭设置</h2>
+
+              <div className="mb-4">
+                <label className="block text-sm font-medium text-gray-700 mb-2">选择季节 *</label>
+                <div className="grid grid-cols-4 gap-3">
+                  {seasons.map(season => (
+                    <button
+                      key={season}
+                      type="button"
+                      onClick={() => setSelectedSeason(season)}
+                      className={`py-2 px-4 rounded-lg font-medium ${selectedSeason === season ? 'bg-blue-500 text-white' : 'bg-gray-100 text-gray-700'}`}
+                    >
+                      {season}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="mb-4">
+                <label className="block text-sm font-medium text-gray-700 mb-2">
+                  选择风格（可选）- 显示该季节下每种风格的衣物数量
+                </label>
+                <div className="grid grid-cols-4 gap-2">
+                  {styles.map(style => {
+                    const count = selectedSeason ? getStyleCount(style) : 0;
+                    return (
+                      <button
+                        key={style}
+                        type="button"
+                        onClick={() => setSelectedStyle(selectedStyle === style ? '' : style)}
+                        className={`py-2 px-2 rounded-lg font-medium text-xs relative ${selectedStyle === style ? 'bg-purple-500 text-white' : count === 0 ? 'bg-gray-200 text-gray-400' : 'bg-gray-100 text-gray-700'}`}
+                      >
+                        <div>{style}</div>
+                        <div className={`text-xs ${selectedStyle === style ? 'text-purple-200' : count === 0 ? 'text-gray-400' : 'text-gray-500'}`}>
+                          {count}件
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+                {selectedStyle && (
+                  <div className="mt-3 space-y-2">
+                    <button
+                      onClick={() => setSelectedStyle('')}
+                      className="text-sm text-gray-500 hover:text-gray-700"
+                    >
+                      清除风格选择
+                    </button>
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="checkbox"
+                        id="mixStyle"
+                        checked={allowMixStyle}
+                        onChange={e => setAllowMixStyle(e.target.checked)}
+                        className="w-4 h-4 text-purple-600 rounded"
+                      />
+                      <label htmlFor="mixStyle" className="text-sm text-gray-600 cursor-pointer">
+                        允许混搭其他风格（当选择的风格衣物不足时）
+                      </label>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              <div className="flex items-center justify-between pt-4 border-t">
+                <div className="text-sm text-gray-600">
+                  <p>衣橱总数: <span className="font-bold">{clothes.length}</span> 件</p>
+                  {selectedStyle && (
+                    <p className={`mt-1 ${getStyleCount(selectedStyle) === 0 ? 'text-orange-600' : 'text-purple-600'}`}>
+                      {getStyleCount(selectedStyle) === 0
+                        ? `⚠️ 没有${selectedStyle}风格的衣物，建议开启混搭或去添加`
+                        : `将推荐 ${selectedStyle} 风格的穿搭 (${getStyleCount(selectedStyle)}件)`
+                      }
+                    </p>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            <button onClick={generateRecommendation} className="w-full bg-gradient-to-r from-purple-500 to-indigo-500 text-white py-4 px-6 rounded-xl font-medium mb-6">
+              ✨ 生成穿搭推荐
+            </button>
+
+            {recommendation.length > 0 && (
+              <div className="bg-white rounded-2xl shadow-lg p-6">
+                <div className="flex justify-between items-center mb-6">
+                  <div>
+                    <h2 className="text-xl font-bold text-gray-800 mb-1">今日推荐</h2>
+                    <div className="flex items-center gap-2">
+                      <div className={`px-3 py-1 rounded-full text-sm font-bold ${
+                        outfitScore >= 80 ? 'bg-green-100 text-green-700' :
+                        outfitScore >= 60 ? 'bg-blue-100 text-blue-700' :
+                        outfitScore >= 40 ? 'bg-orange-100 text-orange-700' :
+                        'bg-red-100 text-red-700'
+                      }`}>
+                        ⭐ {outfitScore.toFixed(0)} 分
+                      </div>
+                      <span className="text-xs text-gray-500">
+                        {outfitScore >= 80 ? '完美搭配！' :
+                         outfitScore >= 60 ? '很不错的搭配' :
+                         outfitScore >= 40 ? '还可以，试试换一套' :
+                         '建议换一套'}
+                      </span>
+                    </div>
+                  </div>
+                  <button onClick={generateRecommendation} className="text-purple-600 font-medium">🔄 换一套</button>
+                </div>
+
+                <div className="grid grid-cols-2 md:grid-cols-3 gap-4 mb-6">
+                  {recommendation.map(item => (
+                    <div key={item.id} className="border-2 border-purple-200 rounded-xl overflow-hidden">
+                      <div className="aspect-square overflow-hidden bg-gray-100">
+                        <img src={item.imageUrl} alt={item.name} className="w-full h-full object-cover" />
+                      </div>
+                      <div className="p-3">
+                        <p className="font-medium text-gray-800 text-sm mb-1">{item.name}</p>
+                        <p className="text-xs text-gray-600">{item.category}</p>
+                        <div className="flex items-center gap-1 mt-1">
+                          <div
+                            className="w-4 h-4 rounded border"
+                            style={{ backgroundColor: item.color }}
+                          ></div>
+                          <span className="text-xs text-gray-500">{item.style}</span>
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="bg-purple-50 rounded-lg p-4 mb-4">
+                  <h3 className="font-medium text-gray-800 mb-2">💡 智能分析</h3>
+                  <div className="text-gray-700 text-sm space-y-2">
+                    <div>
+                      <span className="font-medium">🎨 颜色协调：</span>
+                      {getColorHarmony(recommendation.map(item => item.color)) >= 25
+                        ? <span className="text-green-600">优秀</span>
+                        : getColorHarmony(recommendation.map(item => item.color)) >= 15
+                        ? <span className="text-blue-600">良好</span>
+                        : <span className="text-orange-600">一般</span>}
+                    </div>
+                    <div>
+                      <span className="font-medium">👔 风格一致：</span>
+                      {checkStyleCompatibility(recommendation) >= 25
+                        ? <span className="text-green-600">完美统一</span>
+                        : checkStyleCompatibility(recommendation) >= 15
+                        ? <span className="text-blue-600">和谐混搭</span>
+                        : <span className="text-orange-600">风格较杂</span>}
+                    </div>
+                    {weather && (
+                      <div>
+                        <span className="font-medium">🌡️ 温度适配：</span>
+                        {checkTemperatureMatch(recommendation, weather.temp) >= 15
+                          ? <span className="text-green-600">非常适合</span>
+                          : checkTemperatureMatch(recommendation, weather.temp) >= 10
+                          ? <span className="text-blue-600">基本合适</span>
+                          : <span className="text-orange-600">注意温度</span>}
+                        （{weather.temp}°C）
+                      </div>
+                    )}
+                    <p className="text-xs text-gray-500 mt-2 pt-2 border-t border-purple-200">
+                      💡 系统综合考虑了颜色协调性、风格一致性、温度适配性和穿着均衡性，为您推荐最佳搭配。
+                    </p>
+                  </div>
+                </div>
+
+                <button
+                  onClick={confirmOutfit}
+                  className="w-full bg-gradient-to-r from-green-500 to-emerald-600 text-white py-4 px-6 rounded-xl font-bold text-lg shadow-lg hover:shadow-xl hover:scale-105 transition-all"
+                >
+                  ✓ 确认今日穿搭
+                </button>
+              </div>
+            )}
+
+            {clothes.length === 0 && (
+              <div className="bg-white rounded-2xl shadow-lg p-12 text-center">
+                <div className="text-6xl mb-4">✨</div>
+                <p className="text-gray-500 text-lg mb-4">衣橱还是空的</p>
+                <button onClick={() => setCurrentPage('add')} className="text-purple-600 font-medium">去添加衣物</button>
+              </div>
+            )}
+          </div>
+        </PageContainer>
+      );
+    };
+
+    // ===== 数据分析组件 =====
+    const Analytics = ({ setCurrentPage }) => {
+      const [clothes, setClothes] = useState([]);
+
+      useEffect(() => {
+        setClothes(storage.getClothes());
+      }, []);
+
+      const getCategoryData = () => {
+        const counts = {};
+        clothes.forEach(item => {
+          counts[item.category] = (counts[item.category] || 0) + 1;
+        });
+        return counts;
+      };
+
+      const getStyleData = () => {
+        const counts = {};
+        clothes.forEach(item => {
+          counts[item.style] = (counts[item.style] || 0) + 1;
+        });
+        return counts;
+      };
+
+      const getMostWornItems = () => {
+        return [...clothes].filter(item => item.wearCount > 0).sort((a, b) => b.wearCount - a.wearCount).slice(0, 5);
+      };
+
+      const getLeastWornItems = () => {
+        return [...clothes].sort((a, b) => a.wearCount - b.wearCount).slice(0, 5);
+      };
+
+      const categoryData = getCategoryData();
+      const styleData = getStyleData();
+      const mostWornItems = getMostWornItems();
+      const leastWornItems = getLeastWornItems();
+
+      const totalItems = clothes.length;
+      const totalWears = clothes.reduce((sum, item) => sum + item.wearCount, 0);
+      const avgWearCount = totalItems > 0 ? (totalWears / totalItems).toFixed(1) : '0';
+
+      return (
+        <PageContainer onBack={() => setCurrentPage('home')} title="数据分析">
+          <div onClick={e => e.stopPropagation()}>
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
+              <div className="bg-gradient-to-br from-purple-500 to-indigo-500 rounded-2xl shadow-lg p-6 text-white">
+                <p className="text-purple-100 mb-2">衣物总数</p>
+                <p className="text-4xl font-bold">{totalItems}</p>
+                <p className="text-sm text-purple-100 mt-2">件</p>
+              </div>
+              <div className="bg-gradient-to-br from-pink-500 to-rose-500 rounded-2xl shadow-lg p-6 text-white">
+                <p className="text-pink-100 mb-2">总穿着次数</p>
+                <p className="text-4xl font-bold">{totalWears}</p>
+                <p className="text-sm text-pink-100 mt-2">次</p>
+              </div>
+              <div className="bg-gradient-to-br from-blue-500 to-cyan-500 rounded-2xl shadow-lg p-6 text-white">
+                <p className="text-blue-100 mb-2">平均穿着次数</p>
+                <p className="text-4xl font-bold">{avgWearCount}</p>
+                <p className="text-sm text-blue-100 mt-2">次/件</p>
+              </div>
+            </div>
+
+            {Object.keys(categoryData).length > 0 && (
+              <div className="bg-white rounded-2xl shadow-lg p-6 mb-8">
+                <h2 className="text-xl font-bold text-gray-800 mb-4">📊 分类分布</h2>
+                <div className="space-y-3">
+                  {Object.entries(categoryData).map(([cat, count]) => (
+                    <div key={cat}>
+                      <div className="flex justify-between mb-1">
+                        <span className="text-gray-700">{cat}</span>
+                        <span className="font-semibold text-purple-600">{count} 件</span>
+                      </div>
+                      <div className="w-full bg-gray-200 rounded-full h-2">
+                        <div className="bg-purple-500 h-2 rounded-full" style={{width: `${(count/totalItems)*100}%`}}></div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {Object.keys(styleData).length > 0 && (
+              <div className="bg-white rounded-2xl shadow-lg p-6 mb-8">
+                <h2 className="text-xl font-bold text-gray-800 mb-4">🎨 风格分布</h2>
+                <div className="space-y-3">
+                  {Object.entries(styleData).map(([style, count]) => (
+                    <div key={style}>
+                      <div className="flex justify-between mb-1">
+                        <span className="text-gray-700">{style}</span>
+                        <span className="font-semibold text-blue-600">{count} 件</span>
+                      </div>
+                      <div className="w-full bg-gray-200 rounded-full h-2">
+                        <div className="bg-blue-500 h-2 rounded-full" style={{width: `${(count/totalItems)*100}%`}}></div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {mostWornItems.length > 0 && (
+              <div className="bg-white rounded-2xl shadow-lg p-6 mb-8">
+                <h2 className="text-xl font-bold text-gray-800 mb-4">⭐ 最常穿的衣物</h2>
+                <div className="grid grid-cols-2 md:grid-cols-5 gap-4">
+                  {mostWornItems.map(item => (
+                    <div key={item.id} className="text-center">
+                      <div className="aspect-square overflow-hidden rounded-lg bg-gray-100 mb-2">
+                        <img src={item.imageUrl} alt={item.name} className="w-full h-full object-cover" />
+                      </div>
+                      <p className="text-sm font-medium text-gray-800 truncate">{item.name}</p>
+                      <p className="text-xs text-purple-600 font-semibold">{item.wearCount} 次</p>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {leastWornItems.length > 0 && (
+              <div className="bg-white rounded-2xl shadow-lg p-6">
+                <h2 className="text-xl font-bold text-gray-800 mb-4">💤 很少穿的衣物</h2>
+                <div className="grid grid-cols-2 md:grid-cols-5 gap-4">
+                  {leastWornItems.map(item => (
+                    <div key={item.id} className="text-center">
+                      <div className="aspect-square overflow-hidden rounded-lg bg-gray-100 mb-2">
+                        <img src={item.imageUrl} alt={item.name} className="w-full h-full object-cover" />
+                      </div>
+                      <p className="text-sm font-medium text-gray-800 truncate">{item.name}</p>
+                      <p className="text-xs text-gray-600">{item.wearCount} 次</p>
+                    </div>
+                  ))}
+                </div>
+                <div className="mt-4 p-4 bg-yellow-50 rounded-lg">
+                  <p className="text-sm text-yellow-800">这些衣物穿着次数较少，可以考虑增加搭配机会或清理衣橱</p>
+                </div>
+              </div>
+            )}
+
+            {totalItems === 0 && (
+              <div className="bg-white rounded-2xl shadow-lg p-12 text-center">
+                <p className="text-gray-500 text-lg mb-4">暂无数据</p>
+                <button onClick={() => setCurrentPage('add')} className="text-purple-600 font-medium">去添加衣物</button>
+              </div>
+            )}
+          </div>
+        </PageContainer>
+      );
+    };
+
+    // ===== 智能购物建议组件 =====
+    const ShoppingAdvice = ({ setCurrentPage }) => {
+      const [clothes, setClothes] = useState([]);
+      const [analysis, setAnalysis] = useState(null);
+
+      useEffect(() => {
+        const allClothes = storage.getClothes();
+        setClothes(allClothes);
+        analyzeWardrobe(allClothes);
+      }, []);
+
+      const analyzeWardrobe = (items) => {
+        if (items.length === 0) {
+          setAnalysis(null);
+          return;
+        }
+
+        // 统计各个维度
+        const categoryCount = {};
+        const styleCount = {};
+        const colorCount = {};
+        const seasonCount = { '春': 0, '夏': 0, '秋': 0, '冬': 0 };
+
+        items.forEach(item => {
+          // 分类统计
+          categoryCount[item.category] = (categoryCount[item.category] || 0) + 1;
+          // 风格统计
+          styleCount[item.style] = (styleCount[item.style] || 0) + 1;
+          // 颜色统计
+          const colorKey = item.color.toLowerCase();
+          colorCount[colorKey] = (colorCount[colorKey] || 0) + 1;
+          // 季节统计
+          item.season.forEach(s => seasonCount[s]++);
+        });
+
+        // 生成建议
+        const suggestions = [];
+
+        // 1. 基础款检查
+        const essentials = {
+          '上衣': { target: 5, current: categoryCount['上衣'] || 0 },
+          '裤子': { target: 3, current: categoryCount['裤子'] || 0 },
+          '外套': { target: 2, current: categoryCount['外套'] || 0 },
+          '鞋子': { target: 3, current: categoryCount['鞋子'] || 0 },
+        };
+
+        Object.entries(essentials).forEach(([category, data]) => {
+          if (data.current < data.target) {
+            suggestions.push({
+              type: 'essential',
+              priority: 'high',
+              title: `${category}数量不足`,
+              desc: `建议补充 ${data.target - data.current} 件${category}，目前仅有 ${data.current} 件`,
+              icon: '⚠️'
+            });
+          }
+        });
+
+        // 2. 季节平衡检查
+        const avgSeasonCount = Object.values(seasonCount).reduce((a, b) => a + b, 0) / 4;
+        Object.entries(seasonCount).forEach(([season, count]) => {
+          if (count < avgSeasonCount * 0.6) {
+            suggestions.push({
+              type: 'season',
+              priority: 'medium',
+              title: `${season}季衣物较少`,
+              desc: `${season}季仅有 ${count} 件衣物，建议补充应季单品`,
+              icon: '🌱'
+            });
+          }
+        });
+
+        // 3. 风格多样性
+        const styleTypes = Object.keys(styleCount).length;
+        if (styleTypes < 3 && items.length > 10) {
+          suggestions.push({
+            type: 'style',
+            priority: 'low',
+            title: '风格比较单一',
+            desc: `当前仅有 ${styleTypes} 种风格，可以尝试其他风格增加搭配可能性`,
+            icon: '🎨'
+          });
+        }
+
+        // 4. 颜色多样性
+        const hasBasicColors = ['黑', '白', '灰', '蓝'].some(c =>
+          Object.keys(colorCount).some(color => color.includes(c))
+        );
+        if (!hasBasicColors) {
+          suggestions.push({
+            type: 'color',
+            priority: 'high',
+            title: '缺少基础色',
+            desc: '建议添加黑/白/灰/蓝等基础色单品，更易搭配',
+            icon: '🎨'
+          });
+        }
+
+        // 5. 万能单品推荐
+        const universalItems = [];
+        if (!categoryCount['外套'] || categoryCount['外套'] < 2) {
+          universalItems.push('基础款外套（牛仔外套/西装外套）');
+        }
+        if (!Object.keys(colorCount).some(c => c.includes('白') || c.includes('米') || c.includes('奶'))) {
+          universalItems.push('白色/米色上衣');
+        }
+        if (!categoryCount['裤子'] || categoryCount['裤子'] < 3) {
+          universalItems.push('基础款裤子（牛仔裤/黑色西裤）');
+        }
+
+        if (universalItems.length > 0) {
+          suggestions.push({
+            type: 'universal',
+            priority: 'high',
+            title: '推荐万能单品',
+            desc: universalItems.join('、'),
+            icon: '⭐'
+          });
+        }
+
+        // 6. 利用率分析
+        const lowUsageItems = items.filter(item => item.wearCount === 0).length;
+        if (lowUsageItems > items.length * 0.3) {
+          suggestions.push({
+            type: 'usage',
+            priority: 'medium',
+            title: '衣橱利用率较低',
+            desc: `有 ${lowUsageItems} 件衣物从未穿着，建议先搭配现有衣物再购买新品`,
+            icon: '💡'
+          });
+        }
+
+        setAnalysis({
+          totalItems: items.length,
+          categoryCount,
+          styleCount,
+          colorCount,
+          seasonCount,
+          suggestions: suggestions.sort((a, b) => {
+            const priorityOrder = { high: 0, medium: 1, low: 2 };
+            return priorityOrder[a.priority] - priorityOrder[b.priority];
+          })
+        });
+      };
+
+      const getPriorityColor = (priority) => {
+        return priority === 'high' ? 'bg-red-50 border-red-200'
+          : priority === 'medium' ? 'bg-yellow-50 border-yellow-200'
+          : 'bg-blue-50 border-blue-200';
+      };
+
+      const getPriorityBadge = (priority) => {
+        return priority === 'high' ? 'bg-red-500'
+          : priority === 'medium' ? 'bg-yellow-500'
+          : 'bg-blue-500';
+      };
+
+      return (
+        <PageContainer onBack={() => setCurrentPage('home')} title="购物建议">
+          <div onClick={e => e.stopPropagation()}>
+            {!analysis ? (
+              <div className="bg-white rounded-2xl shadow-lg p-12 text-center">
+                <p className="text-gray-500 text-lg mb-4">衣橱还是空的</p>
+                <p className="text-gray-400 mb-6">先添加一些衣物，我会帮你分析购物需求</p>
+                <button onClick={() => setCurrentPage('add')} className="text-purple-600 font-medium">
+                  去添加衣物
+                </button>
+              </div>
+            ) : (
+              <>
+                {/* 总览卡片 */}
+                <div className="grid grid-cols-1 md:grid-cols-4 gap-4 mb-6">
+                  <div className="bg-white rounded-xl shadow-md p-4">
+                    <p className="text-gray-600 text-sm mb-1">衣物总数</p>
+                    <p className="text-3xl font-bold text-purple-600">{analysis.totalItems}</p>
+                  </div>
+                  <div className="bg-white rounded-xl shadow-md p-4">
+                    <p className="text-gray-600 text-sm mb-1">分类数量</p>
+                    <p className="text-3xl font-bold text-blue-600">{Object.keys(analysis.categoryCount).length}</p>
+                  </div>
+                  <div className="bg-white rounded-xl shadow-md p-4">
+                    <p className="text-gray-600 text-sm mb-1">风格种类</p>
+                    <p className="text-3xl font-bold text-green-600">{Object.keys(analysis.styleCount).length}</p>
+                  </div>
+                  <div className="bg-white rounded-xl shadow-md p-4">
+                    <p className="text-gray-600 text-sm mb-1">建议数量</p>
+                    <p className="text-3xl font-bold text-orange-600">{analysis.suggestions.length}</p>
+                  </div>
+                </div>
+
+                {/* 购物建议列表 */}
+                <div className="bg-white rounded-2xl shadow-lg p-6 mb-6">
+                  <h2 className="text-xl font-bold text-gray-800 mb-4">🛍️ 智能购物建议</h2>
+
+                  {analysis.suggestions.length === 0 ? (
+                    <div className="text-center py-8">
+                      <p className="text-green-600 text-lg font-semibold mb-2">🎉 太棒了！</p>
+                      <p className="text-gray-600">你的衣橱配置很均衡，暂时不需要补充新衣物</p>
+                    </div>
+                  ) : (
+                    <div className="space-y-3">
+                      {analysis.suggestions.map((suggestion, index) => (
+                        <div
+                          key={index}
+                          className={`border-2 rounded-xl p-4 ${getPriorityColor(suggestion.priority)}`}
+                        >
+                          <div className="flex items-start gap-3">
+                            <span className="text-2xl">{suggestion.icon}</span>
+                            <div className="flex-1">
+                              <div className="flex items-center gap-2 mb-1">
+                                <h3 className="font-semibold text-gray-800">{suggestion.title}</h3>
+                                <span className={`px-2 py-0.5 text-xs text-white rounded-full ${getPriorityBadge(suggestion.priority)}`}>
+                                  {suggestion.priority === 'high' ? '重要' : suggestion.priority === 'medium' ? '中等' : '建议'}
+                                </span>
+                              </div>
+                              <p className="text-sm text-gray-600">{suggestion.desc}</p>
+                            </div>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* 详细分析 */}
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                  {/* 分类分布 */}
+                  <div className="bg-white rounded-2xl shadow-lg p-6">
+                    <h3 className="font-bold text-gray-800 mb-4">📦 分类分布</h3>
+                    <div className="space-y-2">
+                      {Object.entries(analysis.categoryCount).map(([cat, count]) => (
+                        <div key={cat} className="flex items-center justify-between">
+                          <span className="text-gray-700">{cat}</span>
+                          <div className="flex items-center gap-2">
+                            <div className="w-32 h-2 bg-gray-200 rounded-full overflow-hidden">
+                              <div
+                                className="h-full bg-purple-500"
+                                style={{ width: `${(count / analysis.totalItems) * 100}%` }}
+                              ></div>
+                            </div>
+                            <span className="text-sm font-semibold text-gray-600 w-8 text-right">{count}</span>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* 季节分布 */}
+                  <div className="bg-white rounded-2xl shadow-lg p-6">
+                    <h3 className="font-bold text-gray-800 mb-4">🌸 季节分布</h3>
+                    <div className="space-y-2">
+                      {Object.entries(analysis.seasonCount).map(([season, count]) => (
+                        <div key={season} className="flex items-center justify-between">
+                          <span className="text-gray-700">{season}季</span>
+                          <div className="flex items-center gap-2">
+                            <div className="w-32 h-2 bg-gray-200 rounded-full overflow-hidden">
+                              <div
+                                className="h-full bg-blue-500"
+                                style={{ width: `${(count / (analysis.totalItems * 2)) * 100}%` }}
+                              ></div>
+                            </div>
+                            <span className="text-sm font-semibold text-gray-600 w-8 text-right">{count}</span>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              </>
+            )}
+          </div>
+        </PageContainer>
+      );
+    };
+
+    // ===== 主应用组件 =====
+    const App = () => {
+      const [currentPage, setCurrentPage] = useState('home');
+
+      return (
+        <>
+          {currentPage === 'home' && <Home setCurrentPage={setCurrentPage} />}
+          {currentPage === 'add' && <AddClothing setCurrentPage={setCurrentPage} />}
+          {currentPage === 'filter' && <FilterClothing setCurrentPage={setCurrentPage} />}
+          {currentPage === 'outfit' && <TodayOutfit setCurrentPage={setCurrentPage} />}
+          {currentPage === 'analytics' && <Analytics setCurrentPage={setCurrentPage} />}
+          {currentPage === 'shopping' && <ShoppingAdvice setCurrentPage={setCurrentPage} />}
+        </>
+      );
+    };
+
+    // 渲染应用
+    const root = ReactDOM.createRoot(document.getElementById('root'));
+    root.render(<App />);
+  </script>
+</body>
+</html>
